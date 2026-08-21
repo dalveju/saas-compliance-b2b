@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: #ffffff;
+  --color-foreground: #0F172A;
+  
+  --color-obsidian: #0F172A;
+  --color-doe: #C5A059;
+  --color-navy: #1E293B;
+
+  --font-serif: var(--font-playfair);
+  --font-sans: var(--font-lato);
+}
+
+body {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-sans);
+}

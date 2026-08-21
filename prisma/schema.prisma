@@ -1,0 +1,253 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users       User[]
+  policies    Policy[]
+  departments Department[]
+  positions   Position[]
+  trainings   Training[]
+  reports     Report[]
+  
+  isActive             Boolean @default(true) // Controle de Inadimplência
+  
+  // Billing
+  stripeCustomerId     String? @unique
+  stripeSubscriptionId String? @unique
+  planName             String? @default("FREE")
+  subscriptionStatus   String? // "active", "past_due", "canceled", "unpaid"
+}
+
+model Department {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users    User[]
+  policies Policy[]
+}
+
+model Position {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users    User[]
+  policies Policy[]
+}
+
+model User {
+  id             String      @id @default(uuid())
+  tenantId       String
+  tenant         Tenant      @relation(fields: [tenantId], references: [id])
+  departmentId   String?
+  department     Department? @relation(fields: [departmentId], references: [id])
+  positionId     String?
+  position       Position?   @relation(fields: [positionId], references: [id])
+  name           String
+  email          String      @unique
+  password       String?
+  signaturePin   String?     // PIN numérico (4 a 6 dígitos em Bcrypt) para assinaturas
+  authProvider   String      @default("local") // local, google, microsoft
+  providerId     String?
+  role           Role        @default(COLABORADOR)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  mustChangePassword Boolean @default(false)
+
+  acceptances      AcceptanceRecord[]
+  trainingSessions TrainingSession[]
+}
+
+enum Role {
+  SUPER_ADMIN // Nós (Donos do SaaS)
+  GESTOR
+  COLABORADOR
+}
+
+model Policy {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  title       String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  departments Department[]
+  positions   Position[]
+  versions    PolicyVersion[]
+}
+
+model PolicyVersion {
+  id        String       @id @default(uuid())
+  policyId  String
+  policy    Policy       @relation(fields: [policyId], references: [id])
+  version   String
+  fileUrl   String       // URL S3 ou local
+  status    PolicyStatus @default(RASCUNHO)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  acceptances AcceptanceRecord[]
+}
+
+enum PolicyStatus {
+  RASCUNHO
+  PUBLICADO
+  ARQUIVADO
+}
+
+model AcceptanceRecord {
+  id                 String        @id @default(uuid())
+  userId             String
+  user               User          @relation(fields: [userId], references: [id])
+  policyVersionId    String
+  policyVersion      PolicyVersion @relation(fields: [policyVersionId], references: [id])
+  ipAddress          String
+  documentHash       String
+  receiptHash        String?       @unique // Hash que valida a autenticidade do Recibo PDF gerado
+  userPositionAtTime String?       // Trilha de Auditoria - Cargo no exato momento
+  acceptedAt         DateTime      @default(now())
+}
+
+model Training {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  title       String
+  youtubeId   String   // ID Não Listado do YouTube
+  passScore   Int      // Nota de Corte (ex: 70)
+  timeLimit   Int      // Tempo limite em minutos
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  questions    Question[]
+  sessions     TrainingSession[]
+  certificates Certificate[]
+}
+
+model Question {
+  id         String   @id @default(uuid())
+  trainingId String
+  training   Training @relation(fields: [trainingId], references: [id])
+  text       String
+  
+  options    Option[]
+}
+
+model Option {
+  id         String   @id @default(uuid())
+  questionId String
+  question   Question @relation(fields: [questionId], references: [id])
+  text       String
+  isCorrect  Boolean  @default(false)
+}
+
+model TrainingSession {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  trainingId  String
+  training    Training @relation(fields: [trainingId], references: [id])
+  startedAt   DateTime @default(now())
+  completedAt DateTime?
+  passed      Boolean?
+  score       Int?
+}
+
+model Certificate {
+  id         String   @id @default(uuid())
+  hash       String   @unique // Hash SHA-256 para validação
+  userId     String // Refatorar p/ relação futuramente se precisar cruzar dados
+  trainingId String
+  training   Training @relation(fields: [trainingId], references: [id])
+  issuedAt   DateTime @default(now())
+  pdfUrl     String   // URL salva do arquivo gerado
+}
+
+enum ReportCategory {
+  ASSEDIO
+  FRAUDE
+  CONFLITO_INTERESSE
+  CORRUPCAO
+  SEGURANCA_INFORMACAO
+  OUTROS
+}
+
+enum ReportStatus {
+  NOVA
+  EM_ANALISE
+  AGUARDANDO_RESPOSTA
+  CONCLUIDA
+}
+
+model Report {
+  id              String         @id @default(uuid())
+  tenantId        String
+  tenant          Tenant         @relation(fields: [tenantId], references: [id])
+  protocol        String         @unique // Ex: 'TK-9482-BR'
+  passwordHash    String         // Bcrypt para acesso posterior
+  isAnonymous     Boolean
+  
+  // Dados Criptografados (AES-256-GCM - salvos em texto cifrado (hex))
+  reporterName    String?        
+  reporterEmail   String?
+  description     String         @db.Text
+  
+  category        ReportCategory
+  status          ReportStatus   @default(NOVA)
+  slaDeadline     DateTime?      // Prazo para primeira resposta
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  messages        ReportMessage[]
+  attachments     ReportAttachment[]
+}
+
+model ReportMessage {
+  id           String   @id @default(uuid())
+  reportId     String
+  report       Report   @relation(fields: [reportId], references: [id])
+  
+  // Quem enviou a mensagem: true = Investigador (RH), false = Denunciante
+  isFromInvestigator Boolean @default(false)
+  investigatorId     String? // Se foi o RH, registrar quem foi (opcional)
+  
+  // O conteúdo também será criptografado
+  content      String   @db.Text
+  
+  createdAt    DateTime @default(now())
+  attachments  ReportAttachment[]
+}
+
+model ReportAttachment {
+  id           String         @id @default(uuid())
+  reportId     String
+  report       Report         @relation(fields: [reportId], references: [id])
+  messageId    String?
+  message      ReportMessage? @relation(fields: [messageId], references: [id])
+  
+  // O arquivo físico no storage
+  fileName     String
+  // URL Criptografada (AES-256-GCM) para que ngm abra a imagem pelo DB
+  encryptedUrl String         @db.Text
+  
+  createdAt    DateTime       @default(now())
+}
